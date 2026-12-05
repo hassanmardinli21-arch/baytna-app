@@ -414,35 +414,45 @@ async function pushArchiveToCloud(archiveList) {
   } catch (e) { console.error('pushArchiveToCloud', e); setSyncBadge('offline'); return false; }
 }
 
+// تم تعديل هذه الدالة لضمان الدمج بين المحلي والسحابي وعدم فقدان البيانات
 function startCloudListener() {
   if (!currentUserUid) return;
   if (unsubscribeSnapshot) unsubscribeSnapshot();
   initialItemsSnapshotLoaded = false;
   const q = query(collection(db, ITEMS_COLLECTION), where('uid', '==', currentUserUid));
+  
   unsubscribeSnapshot = onSnapshot(q, async (snapshot) => {
     const cloudItems = [];
     snapshot.forEach(d => cloudItems.push({ ...d.data(), id: d.data().id || d.id }));
-    const todayFormatted = new Date().toLocaleDateString('ar-SY', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-    const isVisibleTodayItem = (item) => (item.archived !== true && (item.formattedDate || item.date) === todayFormatted);
-    const visibleCloudItems = cloudItems.filter(isVisibleTodayItem);
+    
+    // جلب المواد المحلية التي لم تؤرشف
+    const localItems = allItemsCache.filter(item => item.archived !== true);
+    
+    // دمج المواد: نبدأ بالسحابية ثم نضيف المحلية التي لا توجد في السحابة
+    const mergedMap = new Map();
+    cloudItems.forEach(item => mergedMap.set(item.id, item));
+    localItems.forEach(item => {
+        if (!mergedMap.has(item.id)) {
+            mergedMap.set(item.id, item);
+        }
+    });
 
-    if (!initialItemsSnapshotLoaded) {
-      const mergedById = new Map();
-      allItemsCache.filter(isVisibleTodayItem).forEach(item => mergedById.set(item.id, item));
-      visibleCloudItems.forEach(item => mergedById.set(item.id, item));
-      allItemsCache = Array.from(mergedById.values());
-      initialItemsSnapshotLoaded = true;
-      saveTodayLocalItems();
-      window.renderItemsList(allItemsCache);
-      const cloudIds = new Set(cloudItems.map(item => item.id));
-      for (const localItem of allItemsCache) { if (!cloudIds.has(localItem.id)) await pushItemToCloud(localItem); }
-    } else {
-      allItemsCache = visibleCloudItems;
-      saveTodayLocalItems();
-      window.renderItemsList(allItemsCache);
+    // تحديث الكاش المحلي بالبيانات المدمجة (بدون فلترة التاريخ)
+    allItemsCache = Array.from(mergedMap.values()).filter(item => item.archived !== true);
+    saveTodayLocalItems();
+    window.renderItemsList(allItemsCache);
+    
+    // رفع أي مواد محلية لم تصل للسحابة بعد
+    for (const localItem of localItems) {
+        if (!cloudItems.find(c => c.id === localItem.id)) {
+            await pushItemToCloud(localItem);
+        }
     }
     setSyncBadge('online');
-  }, (error) => { setSyncBadge('offline'); });
+  }, (error) => { 
+      console.error("Snapshot error:", error);
+      setSyncBadge('offline'); 
+  });
 }
 
 function startArchiveListener() {
@@ -629,12 +639,11 @@ window.deleteCalcChar = function() { calcExpression = calcExpression.slice(0, -1
 window.calculateResult = function() { try { let res = eval(calcExpression); document.getElementById('calcScreen').innerText = res; calcExpression = res.toString(); } catch (e) { document.getElementById('calcScreen').innerText = "خطأ"; calcExpression = ""; } };
 window.calcMemory = function(action) { const s = document.getElementById('calcScreen'); if (action === 'MC') { calcMemoryValue = 0; s.innerText = "0"; calcExpression = ""; } else if (action === 'MR') { calcExpression += calcMemoryValue.toString(); s.innerText = calcExpression; } else if (action === 'M+') { try { calcMemoryValue += eval(calcExpression) || 0; s.innerText = "تم الحفظ"; setTimeout(() => { s.innerText = calcExpression || "0"; }, 800); } catch(e) {} } };
 
-// ===== دوال حاسبة الكمية المشتراة (الجديدة) =====
+// ===== دوال حاسبة الكمية المشتراة =====
 let currentQtyUnit = 'weight';
 
 window.openQuantityCalculator = function() {
   document.getElementById('quantityCalculatorModal').style.display = 'flex';
-  // إعادة تعيين الحقول عند الفتح
   document.getElementById('qtyAmountInput').value = '';
   document.getElementById('qtyPriceInput').value = '';
   document.getElementById('qtyResultBox').innerHTML = '<p>أدخل <span class="highlight">المبلغ المدفوع</span> و <span class="highlight">سعر الكيلو</span> لتظهر لك الكمية فوراً</p>';
@@ -717,12 +726,9 @@ window.markItemDone = function(id) { const item = allItemsCache.find(i => i.id =
 window.cancelItem = function(id) { const item = allItemsCache.find(i => i.id === id); if (!item) return; item.status = 'cancelled'; saveTodayLocalItems(); window.renderItemsList(allItemsCache); pushItemToCloud(item); };
 window.deleteItem = function(id) { if (!confirm("حذف هذه المادة نهائياً؟")) return; allItemsCache = allItemsCache.filter(i => i.id !== id); saveTodayLocalItems(); window.renderItemsList(allItemsCache); deleteItemFromCloud(id); };
 
+// تم تعديل هذه الدالة لإزالة الأرشفة التلقائية المفاجئة
 window.showMonthlyReport = async function() {
   document.getElementById('monthlyModal').style.display = 'flex';
-  if (allItemsCache.length > 0) {
-    archiveItemsToStore(allItemsCache.filter(item => item.archived !== true), new Date(), true);
-    await pushArchiveToCloud(readArchive());
-  }
   loadSelectedMonthData();
 };
 
