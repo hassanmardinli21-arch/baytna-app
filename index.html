@@ -251,8 +251,8 @@
       <div class="form-group"><label class="form-label">الكمية</label><input type="number" id="editItemWeight" class="form-control"></div>
     </div>
     <div class="form-group" style="margin-bottom:10px;"><label class="form-label">وحدة القياس</label><select id="editItemUnit" class="form-control"><option value="كغ">كغ</option><option value="ليتر">ليتر</option><option value="علبه">علبه</option><option value="ربطة">ربطة</option><option value="قطعة">قطعة</option></select></div>
-    <button class="btn-submit" onclick="saveEditedArchiveItem()">💾 حفظ التعديل</button>
-    <button class="btn-danger" onclick="deleteArchiveItemFromModal()">🗑️ حذف هذه المادة نهائياً</button>
+    <button class="btn-submit" onclick="saveEditedItem()">💾 حفظ التعديل</button>
+    <button class="btn-danger" onclick="deleteItemFromEditModal()">🗑️ حذف هذه المادة نهائياً</button>
   </div>
 </div>
 
@@ -720,7 +720,39 @@ window.renderItemsList = function(items) {
 
 window.filterTodayItems = function() { const q = (document.getElementById('searchInput')?.value || '').trim().toLowerCase(); if (!q) return window.renderItemsList(allItemsCache); window.renderItemsList(allItemsCache.filter(it => (it.name || '').toLowerCase().includes(q))); };
 
-window.editItem = function(id) { const item = allItemsCache.find(i => i.id === id); if (!item) return; const name = prompt("اسم المادة:", item.name); if (name === null) return; const price = prompt("السعر ($):", item.price); if (price === null) return; const weight = prompt("الكمية:", item.weight); if (weight === null) return; item.name = name.trim() || item.name; item.price = parseFloat(price) || 0; item.weight = parseFloat(weight) || 1; saveTodayLocalItems(); window.renderItemsList(allItemsCache); pushItemToCloud(item); };
+// تم تعديل هذه الدالة لفتح النافذة المخصصة بدلاً من prompt
+window.editItem = function(id) { 
+  const item = allItemsCache.find(i => i.id === id); 
+  if (!item) return; 
+  document.getElementById('editItemArchId').value = id; // نستخدم نفس الحقل المخفي لتخزين الـ id
+  document.getElementById('editItemName').value = item.name || '';
+  document.getElementById('editItemPrice').value = item.price || 0;
+  document.getElementById('editItemWeight').value = item.weight || 1;
+  document.getElementById('editItemUnit').value = item.unit || 'كغ';
+  document.getElementById('editItemModal').style.display = 'flex'; 
+};
+
+window.saveEditedItem = function() {
+  const id = document.getElementById('editItemArchId').value;
+  const item = allItemsCache.find(i => i.id === id);
+  if (!item) return;
+  
+  item.name = document.getElementById('editItemName').value.trim() || item.name;
+  item.price = parseFloat(document.getElementById('editItemPrice').value) || 0;
+  item.weight = parseFloat(document.getElementById('editItemWeight').value) || 1;
+  item.unit = document.getElementById('editItemUnit').value;
+  
+  saveTodayLocalItems();
+  window.renderItemsList(allItemsCache);
+  pushItemToCloud(item);
+  document.getElementById('editItemModal').style.display = 'none';
+};
+
+window.deleteItemFromEditModal = function() {
+  const id = document.getElementById('editItemArchId').value;
+  document.getElementById('editItemModal').style.display = 'none';
+  deleteItem(id);
+};
 
 window.markItemDone = function(id) { const item = allItemsCache.find(i => i.id === id); if (!item) return; item.status = 'done'; saveTodayLocalItems(); window.renderItemsList(allItemsCache); pushItemToCloud(item); };
 window.cancelItem = function(id) { const item = allItemsCache.find(i => i.id === id); if (!item) return; item.status = 'cancelled'; saveTodayLocalItems(); window.renderItemsList(allItemsCache); pushItemToCloud(item); };
